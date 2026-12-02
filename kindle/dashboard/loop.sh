@@ -546,14 +546,14 @@ manual_until=0
 for ev in /sys/class/input/event*; do
   nm=$(cat "$ev/device/name" 2>/dev/null)
   case "$nm" in
-    *[Tt]ouch*|*_mt*|*zforce*|*cyttsp*|*pt_mt*|*[Ee]lan*|*[Cc]ypress*)
+    *[Tt]ouch*|*_mt*|*-ts|*zforce*|*cyttsp*|*pt_mt*|*[Ee]lan*|*[Cc]ypress*|*goodix*)
       TOUCH="/dev/input/${ev##*/}"; log "touch input: $nm ($TOUCH)"; break ;;
   esac
 done
 if [ -z "$TOUCH" ] && [ -r /proc/bus/input/devices ]; then
   # Fallback: the kernel's device list ("N: Name=..." then "H: Handlers=... eventN")
   ev=$(awk '/^N: Name=/ { n = $0 }
-            /^H: Handlers=/ { sub(/Handlers=/, ""); if (n ~ /[Tt]ouch|_mt|zforce|cyttsp|pt_mt|[Ee]lan|[Cc]ypress/)
+            /^H: Handlers=/ { sub(/Handlers=/, ""); if (n ~ /[Tt]ouch|_mt|-ts"|zforce|cyttsp|pt_mt|[Ee]lan|[Cc]ypress|goodix/)
                                 for (i = 1; i <= NF; i++) if ($i ~ /^event[0-9]+$/) { print $i; exit } }' /proc/bus/input/devices)
   [ -n "$ev" ] && TOUCH="/dev/input/$ev" && log "touch input (proc): $TOUCH"
 fi

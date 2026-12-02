@@ -13,9 +13,23 @@ LOG="$DIR/dashboard.log"
 # Survive the display stack (which launched us) being stopped below.
 trap '' HUP TERM INT
 
+# One dashboard at a time. A second tap while one is starting is ignored; a
+# tap while one is running replaces it (it ignores TERM, hence -9).
+if ! mkdir /tmp/dashboard.starting 2>/dev/null; then
+  echo "$(date) start ignored: already starting" >> "$LOG"; exit 0
+fi
+PIDF=/tmp/dashboard.pid
+old=$(cat "$PIDF" 2>/dev/null)
+if [ -n "$old" ] && [ "$old" != "$$" ] && kill -0 "$old" 2>/dev/null; then
+  kill -9 "$old" 2>/dev/null
+  echo "$(date) stopped previous dashboard (pid $old)" >> "$LOG"
+fi
+echo $$ > "$PIDF"
+
 # Escape hatch: if a file named DISABLE exists in the dashboard folder, do nothing.
 if [ -f "$DIR/DISABLE" ]; then
   echo "$(date) DISABLE present - not starting" >> "$LOG"
+  rmdir /tmp/dashboard.starting 2>/dev/null
   exit 0
 fi
 
@@ -30,6 +44,7 @@ echo "$(date) start: url=$DASH_URL ssid=${WIFI_SSID:-none}" >> "$LOG"
 
 if [ -z "$DASH_URL" ]; then
   /usr/sbin/eips 2 30 "Set DASH_URL in dashboard/config.sh" >/dev/null 2>&1
+  rmdir /tmp/dashboard.starting 2>/dev/null
   exit 1
 fi
 
@@ -87,4 +102,5 @@ lipc-set-prop com.lab126.powerd flIntensity "$FLINTENSITY" 2>/dev/null
 # 'ondemand' idles at low clock but avoids a Wi-Fi stall seen with 'powersave'.
 echo "${GOVERNOR:-ondemand}" > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null
 
-exec /bin/sh "$DIR/loop.sh" "$DASH_URL" "${INTERVAL:-300}"
+rmdir /tmp/dashboard.starting 2>/dev/null
+exec /bin/sh "$DIR/loop.sh" "$DASH_URL" "${INTERVAL:-300}"   # same pid as in $PIDF

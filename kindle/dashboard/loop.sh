@@ -582,7 +582,7 @@ available() {
   case "$1" in
     main) return 0 ;;
     quote) [ "$QUOTES" = 1 ] && [ -s "$QPNG" ] ;;
-    flights) [ "$FLIGHTS" = 1 ] && [ -s "$FL_ROWS" ] ;;
+    flights) [ "$FLIGHTS" = 1 ] && [ -f "$FL_ROWS" ] ;;   # shown even when empty
     *) return 1 ;;
   esac
 }

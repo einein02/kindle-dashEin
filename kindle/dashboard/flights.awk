@@ -42,9 +42,9 @@ function num(rec, key,   re, v) {                       # "key":123.4  (or "grou
   if (key == "alt_baro" && index(rec, "\"alt_baro\":\"ground\"")) return "ground"
   return ""
 }
-function fltname(cs,   d) {                             # GJS4521 -> UA 4521
-  d = cs; sub(/^[A-Z]+/, "", d)
-  return "UA " d
+function fltname(cs,   d) {                             # GJS4521 -> UA 4521; SKW583H stays as is
+  if (cs ~ /^[A-Z][A-Z][A-Z][0-9]+$/) { d = cs; sub(/^[A-Z]+/, "", d); return "UA " d }
+  return cs
 }
 
 BEGIN {
@@ -107,7 +107,7 @@ FILENAME == ARGV[2] {                                   # route cache
     if (role == "dep" && !onground) S[k,8] = NOW         # first seen already airborne
   }
   role = S[k,5]
-  S[k,4] = (cs in R_flt && R_flt[cs] != "") ? R_flt[cs] : fltname(cs)
+  S[k,4] = fltname(cs)
   S[k,14] = (role == "dep") ? dest : orig
   S[k,10] = NOW; S[k,16] = d; S[k,17] = gs; S[k,18] = alt; S[k,19] = typ; S[k,20] = reg
 

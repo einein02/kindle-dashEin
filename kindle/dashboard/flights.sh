@@ -112,6 +112,10 @@ draw_flights() {
   page=flights
   [ -n "$FBINK" ] && [ -f "$FL_FONT_B" ] || return 0
   "$FBINK" -q -b -g file="$ASSETS/flights-bg.png" >/dev/null 2>&1
+  if [ ! -s "$FL_ROWS" ]; then
+    fl_text 56 560 960 70 48 "$FL_FONT_B" -- "No United flights at $APT_IATA right now"
+    fl_text 56 650 960 120 32 "$FL_FONT_M" -C GRAY4 -- "Departures appear when they power up at the gate; arrivals when they leave ORD or IAD."
+  fi
   y=262
   while IFS='|' read -r flt where st det hl; do
     [ $((y + 128)) -gt 1330 ] && break

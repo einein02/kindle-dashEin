@@ -607,9 +607,13 @@ show_page() {
 }
 
 # Tap: main -> flights -> quote -> main (skipping pages with nothing to show).
+last_tap=0
 flip() {
   [ "$state" = ok ] || return 0
   with_timeout 1 cat "$TOUCH" >/dev/null 2>&1   # swallow the rest of this touch
+  now_t=$(date +%s)
+  [ $((now_t - last_tap)) -lt 3 ] && return 0    # one tap can arrive as two bursts
+  last_tap=$now_t
   manual_until=$(( $(date +%s) + TAP_HOLD ))
   case "$page" in main) order="flights quote main" ;; flights) order="quote main" ;; *) order="main" ;; esac
   for p in $order; do available "$p" && break; done

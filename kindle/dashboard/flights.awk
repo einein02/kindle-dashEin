@@ -77,12 +77,18 @@ FILENAME == ARGV[2] {                                   # route cache
   orig = R_org[cs]; dest = R_dst[cs]
 
   k = hex "-" cs
+  via_us = (orig == "" || dest == "" || orig == IATA || dest == IATA)
+  if (!via_us && !(onground && d < GROUND_NM)) {        # route says it isn't ours...
+    if (!(k in keys) || distnm(S[k,11], S[k,12], APT_LAT, APT_LON) >= GROUND_NM) {
+      delete keys[k]; next                               # ...and we never saw it on our ramp
+    }
+  }
   if (!(k in keys)) {                                   # first sighting: decide role
     role = ""
     if (orig == IATA) role = "dep"
     else if (dest == IATA) role = "arr"
-    else if (orig != "" && dest != "") role = ""         # known route not via us: overflight
-    else if (onground && d < GROUND_NM) role = "dep"      # powered up on our ramp
+    else if (onground && d < GROUND_NM) role = "dep"      # powered up on our ramp (route db may be stale)
+    else if (!via_us) role = ""                          # known route not via us: overflight
     else if (d < 8 && alt != "" && alt + 0 < FIELD_ALT + 4000 && \
              abs(bearing(lat, lon, APT_LAT, APT_LON) - num(rec, "track")) > 90) role = "dep"
     else if (alt != "" && alt + 0 < 14000 && d < 45 && \

@@ -546,10 +546,21 @@ manual_until=0
 for ev in /sys/class/input/event*; do
   nm=$(cat "$ev/device/name" 2>/dev/null)
   case "$nm" in
-    *[Tt]ouch*|*_mt*|*zforce*|*cyttsp*|*pt_mt*)
+    *[Tt]ouch*|*_mt*|*zforce*|*cyttsp*|*pt_mt*|*[Ee]lan*|*[Cc]ypress*)
       TOUCH="/dev/input/${ev##*/}"; log "touch input: $nm ($TOUCH)"; break ;;
   esac
 done
+if [ -z "$TOUCH" ] && [ -r /proc/bus/input/devices ]; then
+  # Fallback: the kernel's device list ("N: Name=..." then "H: Handlers=... eventN")
+  ev=$(awk '/^N: Name=/ { n = $0 }
+            /^H: Handlers=/ { sub(/Handlers=/, ""); if (n ~ /[Tt]ouch|_mt|zforce|cyttsp|pt_mt|[Ee]lan|[Cc]ypress/)
+                                for (i = 1; i <= NF; i++) if ($i ~ /^event[0-9]+$/) { print $i; exit } }' /proc/bus/input/devices)
+  [ -n "$ev" ] && TOUCH="/dev/input/$ev" && log "touch input (proc): $TOUCH"
+fi
+if [ -z "$TOUCH" ]; then
+  log "input devices: $(grep '^N: Name=' /proc/bus/input/devices 2>/dev/null | sed 's/^N: Name=//' | tr '\n' ';')"
+  log "sys input: $(for ev in /sys/class/input/event*; do printf '%s=%s;' "${ev##*/}" "$(cat "$ev/device/name" 2>/dev/null)"; done)"
+fi
 [ "$TAP" = 1 ] && [ -z "$TOUCH" ] && log "touch input not found - tap to flip disabled"
 
 # Wait up to $1 seconds; returns 0 if the screen was touched.

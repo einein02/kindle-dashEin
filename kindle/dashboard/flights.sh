@@ -72,26 +72,33 @@ fetch_flights() {
     "https://opendata.adsb.fi/api/v2/lat/$APT_LAT/lon/$APT_LON/dist/60" 2>/dev/null
   [ -s "$FL_DIR/adsb.json" ] || return 1
   tr '{' '\n' < "$FL_DIR/adsb.json" > "$FL_DIR/local.txt"
-  # 2) one more request (at most 1/s): follow an inbound flight, or scan a hub
+  # 2) one more request (at most 1/s), rotating every 30 s check:
+  #    wide 250 nm scan / followed flight / hub scan / followed flight
   : > "$FL_DIR/far.json"
   fl_turn=$((fl_turn + 1))
   nw=$(grep -c . "$FL_DIR/watch.txt")
+  slot=$((fl_turn % 4))
+  [ "$nw" = 0 ] && [ "$slot" != 0 ] && slot=2
   sleep 1
-  if [ "$nw" -gt 0 ] && [ $((fl_turn % 2)) = 1 ]; then
-    cs=$(sed -n "$(( (fl_turn / 2) % nw + 1 ))p" "$FL_DIR/watch.txt")
-    curl -s --max-time 15 -A "$FL_UA" -o "$FL_DIR/far.json" "https://opendata.adsb.fi/api/v2/callsign/$cs" 2>/dev/null
-  else
-    set -- $FL_ORIGINS; no=$#
-    o=$(eval echo "\${$(( (fl_turn / 2) % no + 1 ))}")
-    oy=${o%%,*}; ox=${o#*,}; ox=${ox%%,*}
-    curl -s --max-time 15 -A "$FL_UA" -o "$FL_DIR/far.json" \
-      "https://opendata.adsb.fi/api/v2/lat/$oy/lon/$ox/dist/8" 2>/dev/null
-  fi
+  case "$slot" in
+    0) kind=wide
+       curl -s --max-time 25 -A "$FL_UA" -o "$FL_DIR/far.json" \
+         "https://opendata.adsb.fi/api/v2/lat/$APT_LAT/lon/$APT_LON/dist/250" 2>/dev/null ;;
+    2) kind=hub
+       set -- $FL_ORIGINS; no=$#
+       o=$(eval echo "\${$(( (fl_turn / 4) % no + 1 ))}")
+       oy=${o%%,*}; ox=${o#*,}; ox=${ox%%,*}
+       curl -s --max-time 15 -A "$FL_UA" -o "$FL_DIR/far.json" \
+         "https://opendata.adsb.fi/api/v2/lat/$oy/lon/$ox/dist/8" 2>/dev/null ;;
+    *) kind=cs
+       cs=$(sed -n "$(( (fl_turn / 2) % nw + 1 ))p" "$FL_DIR/watch.txt")
+       curl -s --max-time 15 -A "$FL_UA" -o "$FL_DIR/far.json" "https://opendata.adsb.fi/api/v2/callsign/$cs" 2>/dev/null ;;
+  esac
   tr '{' '\n' < "$FL_DIR/far.json" > "$FL_DIR/far.txt" 2>/dev/null
   : > "$FL_DIR/need.txt"; : > "$FL_DIR/events.txt"
   awk -f "$DIR/flights.awk" -v NOW="$(date +%s)" -v OFF="$(utc_off)" \
       -v APT_LAT="$APT_LAT" -v APT_LON="$APT_LON" -v IATA="$APT_IATA" -v OPS="$FL_OPS" \
-      -v ROWS="$FL_ROWS" -v EVENTS="$FL_DIR/events.txt" -v NEED="$FL_DIR/need.txt" -v WATCHF="$FL_DIR/watch.txt" \
+      -v FARKIND="$kind" -v ROWS="$FL_ROWS" -v EVENTS="$FL_DIR/events.txt" -v NEED="$FL_DIR/need.txt" -v WATCHF="$FL_DIR/watch.txt" \
       "$FL_DIR/state.txt" "$FL_ROUTES" "$FL_DIR/local.txt" "$FL_DIR/far.txt" > "$FL_DIR/state.new" \
     && mv "$FL_DIR/state.new" "$FL_DIR/state.txt"
   lookup_routes
@@ -116,19 +123,19 @@ draw_flights() {
     fl_text 56 560 960 70 48 "$FL_FONT_B" -- "No United flights at $APT_IATA right now"
     fl_text 56 650 960 120 32 "$FL_FONT_M" -C GRAY4 -- "Departures appear when they power up at the gate; arrivals when they leave ORD or IAD."
   fi
-  y=262
+  y=206
   while IFS='|' read -r flt where st det hl; do
-    [ $((y + 128)) -gt 1330 ] && break
+    [ $((y + 222)) -gt 1362 ] && break
     inv=""
     if [ "$hl" = 1 ]; then
       inv="-h"
-      "$FBINK" -q -b -h -t regular="$FL_FONT_M",px=20,top=$((y - 6)),bottom=$((1448 - y - 122)),left=40,right=40,padding=BOTH " " >/dev/null 2>&1
+      "$FBINK" -q -b -h -t regular="$FL_FONT_M",px=20,top=$((y - 10)),bottom=$((1448 - y - 222)),left=36,right=36,padding=BOTH " " >/dev/null 2>&1
     fi
-    fl_text 56 "$y" 270 64 52 "$FL_FONT_B" $inv -- "$flt"
-    fl_text 330 "$((y + 6))" 260 56 42 "$FL_FONT_B" $inv -- "$where"
-    fl_text 590 "$((y + 6))" 440 56 42 "$FL_FONT_B" $inv -- "$st"
-    [ -n "$det" ] && fl_text 56 "$((y + 70))" 976 40 30 "$FL_FONT_M" $inv -- "$det"
-    y=$((y + 134))
+    fl_text 56 "$y" 370 92 80 "$FL_FONT_B" $inv -- "$flt"
+    fl_text 440 "$((y + 18))" 590 72 58 "$FL_FONT_B" $inv -- "$where"
+    fl_text 56 "$((y + 100))" 976 74 60 "$FL_FONT_B" $inv -- "$st"
+    [ -n "$det" ] && fl_text 56 "$((y + 176))" 976 46 38 "$FL_FONT_M" $inv -- "$det"
+    y=$((y + 230))
   done < "$FL_ROWS"
   fl_text 56 1386 700 40 26 "$FL_FONT_M" -- "Checked ${fl_checked:-?}"
   "$FBINK" -q -f -s >/dev/null 2>&1

@@ -75,7 +75,12 @@ FILENAME == ARGV[2] {                                   # route cache
   d = distnm(APT_LAT, APT_LON, lat, lon)
   far = (FILENAME == ARGV[4]) || d > RANGE_NM
   if (far && R_dst[cs] != IATA) {                       # far away: only flights routed to us
-    if (!(cs in R_flt) && op != "UAL") print cs > NEED   # (mainline UAL doesn't serve us)
+    if (!(cs in R_flt) && op != "UAL") {                 # (mainline UAL doesn't serve us)
+      # wide scan: only look up flights pointed at us; hub scans: look up everything
+      if (FARKIND != "wide" || \
+          (alt != "ground" && abs((num(rec, "track") - bearing(lat, lon, APT_LAT, APT_LON) + 540) % 360 - 180) < 15))
+        print cs > NEED
+    }
     next
   }
   onground = (alt == "ground") || (d < GROUND_NM && alt != "" && alt + 0 < FIELD_ALT + 250 && gs < 60)
@@ -131,6 +136,9 @@ FILENAME == ARGV[2] {                                   # route cache
 
 END {
   printf "" > WATCHF                                    # (re)create even when empty
+  # Callsigns we have learned fly here are watched every day until they land.
+  for (k in keys) if (S[k,5] == "arr") { seen_cs[S[k,3]] = 1; if (S[k,9] != "") landed_cs[S[k,3]] = 1 }
+  for (c in R_dst) if (R_dst[c] == IATA && !(c in seen_cs) && !(c in landed_cs)) print c > WATCHF
   n = 0
   for (k in keys) {
     for (i = 1; i <= 20; i++) printf "%s%s", S[k,i], (i < 20 ? "|" : "\n")

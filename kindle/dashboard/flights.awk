@@ -2,7 +2,10 @@
 # POSIX/busybox awk only. Invoked by flights.sh:
 #   awk -f flights.awk -v NOW=epoch -v OFF=utc_offset_min -v APT_LAT=.. -v APT_LON=.. \
 #       -v IATA=SCE -v OPS="UAL SKW GJS RPA UCA ASH" -v ROWS=rows.txt -v EVENTS=events.txt \
-#       -v NEED=need_routes.txt state.txt routes.txt aircraft.txt > new_state.txt
+#       -v NEED=need_routes.txt -v WATCHF=watch.txt state.txt routes.txt local.txt far.txt > new_state.txt
+#
+# local.txt: aircraft within 60 nm of the airport. far.txt: aircraft from an
+# origin-airport scan or a callsign lookup; only flights routed to us are kept.
 #
 # state.txt   key|hex|cs|flt|role|first|out|off|on|last|lat0|lon0|day|other|eta|dist|gs|alt|type|reg
 # routes.txt  cs|flt|orig|dest
@@ -70,7 +73,11 @@ FILENAME == ARGV[2] {                                   # route cache
   alt = num(rec, "alt_baro"); gs = num(rec, "gs") + 0
   hex = str(rec, "hex"); typ = str(rec, "t"); reg = str(rec, "r")
   d = distnm(APT_LAT, APT_LON, lat, lon)
-  if (d > RANGE_NM) next
+  far = (FILENAME == ARGV[4]) || d > RANGE_NM
+  if (far && R_dst[cs] != IATA) {                       # far away: only flights routed to us
+    if (!(cs in R_flt) && op != "UAL") print cs > NEED   # (mainline UAL doesn't serve us)
+    next
+  }
   onground = (alt == "ground") || (d < GROUND_NM && alt != "" && alt + 0 < FIELD_ALT + 250 && gs < 60)
 
   if (!(cs in R_flt)) print cs > NEED                   # ask flights.sh to look up the route
@@ -116,18 +123,22 @@ FILENAME == ARGV[2] {                                   # route cache
     }
   } else {                                               # arrival
     if (onground && d < GROUND_NM) { if (S[k,9] == "") S[k,9] = NOW; S[k,15] = "" }
-    else if (gs > 60) S[k,15] = NOW + int(d / gs * 3600) + 180   # straight-line ETA + 3 min
+    else if (onground) S[k,15] = ""                       # still at the origin airport
+    else if (gs > 60)                                    # straight line + time for the descent/approach
+      S[k,15] = NOW + int(d / (gs < 120 ? 120 : gs) * 3600) + (d > RANGE_NM ? 600 : 180)
   }
 }
 
 END {
+  printf "" > WATCHF                                    # (re)create even when empty
   n = 0
   for (k in keys) {
     for (i = 1; i <= 20; i++) printf "%s%s", S[k,i], (i < 20 ? "|" : "\n")
     role = S[k,5]; age = NOW - S[k,10]
     det = S[k,19]; if (S[k,20] != "") det = det (det != "" ? " · " : "") S[k,20]
     if (role == "dep") {
-      if (S[k,8] != "") { st = "Departed " clock(S[k,8]); pri = 3; sk = -S[k,8]
+      if (S[k,8] != "") { if (NOW - S[k,8] > 3600) continue        # keep an hour after takeoff
+                          st = "Departed " clock(S[k,8]); pri = 3; sk = -S[k,8]
                           if (S[k,7] != "" && S[k,7] != "?") det = "Out " clock(S[k,7]) (det != "" ? " · " : "") det }
       else if (S[k,7] != "") { st = "Out " clock(S[k,7]); pri = 1; sk = -S[k,7]
                                det = (S[k,17] >= 3 ? "Taxiing" : "Holding") (det != "" ? " · " : "") det }
@@ -135,8 +146,19 @@ END {
       hl = (S[k,7] != "" && S[k,7] != "?" && S[k,8] == "" ) ? 1 : 0
       where = (S[k,14] != "") ? "to " S[k,14] : ""
     } else {
-      if (S[k,9] != "") { if (NOW - S[k,9] > 3600) continue; st = "Landed " clock(S[k,9]); pri = 5; sk = -S[k,9] }
-      else { if (age > 900) continue; st = (S[k,15] != "") ? "Arriving " clock(S[k,15]) : "Inbound"; pri = 4; sk = S[k,15] + 0 }
+      if (S[k,9] != "") { if (NOW - S[k,9] > 3600) continue        # keep an hour after landing
+                          st = "Landed " clock(S[k,9]); pri = 5; sk = -S[k,9] }
+      else {
+        if (age > 1800) continue                                     # lost track of it
+        print S[k,3] > WATCHF                                        # keep following it by callsign
+        if (S[k,18] == "ground") {                                   # not yet off at the origin
+          st = (S[k,14] != "" ? "At " S[k,14] : "At origin"); pri = 4; sk = 9e9
+          det = (S[k,17] >= 3 ? "Taxiing" : "At gate") (det != "" ? " · " det : "")
+        } else {
+          st = (S[k,15] != "") ? "Arriving " clock(S[k,15]) : "Inbound"; pri = 4; sk = S[k,15] + 0
+          det = "In air · " int(S[k,16] * 1.15078 + 0.5) " mi out" (det != "" ? " · " det : "")
+        }
+      }
       hl = 0; where = (S[k,14] != "") ? "from " S[k,14] : "inbound"
     }
     n++; line[n] = pri "|" sk "|" S[k,4] "|" where "|" st "|" det "|" hl

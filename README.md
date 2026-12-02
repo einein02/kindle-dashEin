@@ -34,7 +34,9 @@ of every minute. Quotes come from `quotes.json` (gratitude during Thanksgiving w
 otherwise), a new one every 15 minutes.
 
 **Flight board:** United at SCE from live ADS-B (adsb.fi) with routes from adsbdb.com,
-fetched by the Kindle itself every 30 s: at the gate, out of the gate, departed, plus arrivals.
+fetched by the Kindle itself every 30 s: at the gate, out of the gate, departed, plus arrivals,
+which are found at ORD/IAD and followed from the gate there ("In air" after takeoff).
+Departed and landed flights stay on the board for an hour.
 When a flight leaves the gate the board takes over the screen for 2 minutes.
 
 **Exit:** hold the power button ~40 s until the Kindle restarts. Nothing starts on boot.

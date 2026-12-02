@@ -41,5 +41,7 @@ FLIGHTS=1
 FL_EVERY=30                      # seconds between checks
 APT_LAT=40.8493; APT_LON=-77.8487; APT_IATA=SCE
 FL_OPS="UAL SKW GJS RPA UCA ASH" # United + United Express operators
+# Hubs whose departure areas are scanned to follow SCE-bound flights from takeoff
+FL_ORIGINS="41.9786,-87.9048,ORD 38.9445,-77.4558,IAD"
 TAP=1          # tap the screen to switch pages (on the charger)
 TAP_HOLD=120   # a page you tap to stays up this many seconds

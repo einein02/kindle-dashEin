@@ -33,6 +33,10 @@ Weather + Google Calendar on a jailbroken Kindle Paperwhite 4 (1072×1448).
 of every minute. Quotes come from `quotes.json` (gratitude during Thanksgiving week, uplifting
 otherwise), a new one every 15 minutes.
 
+**Flight board:** United at SCE from live ADS-B (adsb.fi) with routes from adsbdb.com,
+fetched by the Kindle itself every 30 s: at the gate, out of the gate, departed, plus arrivals.
+When a flight leaves the gate the board takes over the screen for 2 minutes.
+
 **Exit:** hold the power button ~40 s until the Kindle restarts. Nothing starts on boot.
 
 **Preview locally:** `python render.py --mock` writes `out/dashboard.png` with sample data.

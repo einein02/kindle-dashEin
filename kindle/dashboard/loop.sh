@@ -112,9 +112,10 @@ MODE=""
 # ---- clock and quote page (only while on the charger) ------------------------
 CLOCK="${CLOCK:-1}"               # live clock over the top-left of the dashboard
 QUOTES="${QUOTES:-1}"             # alternate with the quote page
-QUOTE_CYCLE="${QUOTE_CYCLE:-60}"  # ...one dashboard/quote cycle every N seconds
-QUOTE_SECS="${QUOTE_SECS:-30}"    # ...of which the quote shows for the last N seconds
-TICK="${TICK:-30}"                # how often to wake while on the charger (s)
+# Page rotation while on the charger: name:seconds, repeating. A page with
+# nothing to show (no quote, no flights today) hands its turn to the next.
+PAGES="${PAGES:-main:30 flights:15 quote:15}"
+TICK="${TICK:-15}"                # how often to wake while on the charger (s)
 CLOCK_FONT="$DIR/fonts/Inter-Bold.otf"
 QPNG=/tmp/dashboard-quote.png
 QETAG=/tmp/dashboard-quote.etag
@@ -565,27 +566,73 @@ wait_tap() {
   return 1
 }
 
+# ---- pages ---------------------------------------------------------------------
+available() {
+  case "$1" in
+    main) return 0 ;;
+    quote) [ "$QUOTES" = 1 ] && [ -s "$QPNG" ] ;;
+    flights) [ "$FLIGHTS" = 1 ] && [ -s "$FL_ROWS" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+page_for_now() {
+  tot=0; for it in $PAGES; do tot=$((tot + ${it##*:})); done
+  [ "$tot" -gt 0 ] || { echo main; return; }
+  ps=$(( $(date +%s) % tot )); acc=0
+  for it in $PAGES; do
+    acc=$((acc + ${it##*:}))
+    [ "$ps" -lt "$acc" ] && { echo "${it%%:*}"; return; }
+  done
+  echo main
+}
+
+show_page() {
+  case "$1" in
+    quote) page=quote; draw_png "$QPNG" ;;
+    flights) draw_flights ;;
+    *) show_main ;;
+  esac
+}
+
+# Tap: main -> flights -> quote -> main (skipping pages with nothing to show).
 flip() {
   [ "$state" = ok ] || return 0
-  log "tap"
   with_timeout 1 cat "$TOUCH" >/dev/null 2>&1   # swallow the rest of this touch
   manual_until=$(( $(date +%s) + TAP_HOLD ))
-  if [ "$page" = main ] && [ -s "$QPNG" ]; then page=quote; draw_png "$QPNG"; else show_main; fi
+  case "$page" in main) order="flights quote main" ;; flights) order="quote main" ;; *) order="main" ;; esac
+  for p in $order; do available "$p" && break; done
+  log "tap -> $p"
+  show_page "$p"
+}
+
+# ADS-B check; a flight leaving the gate takes over the screen for TAP_HOLD s.
+check_flights() {
+  [ "$FLIGHTS" = 1 ] && [ "$state" = ok ] || return 0
+  [ $(( $(date +%s) - last_fl )) -ge "$FL_EVERY" ] || return 0
+  last_fl=$(date +%s)
+  if fetch_flights; then
+    while IFS='|' read -r k f where; do log "out of gate: $f ${where:+to $where}"; done < "$FL_DIR/events.txt"
+    manual_until=$(( $(date +%s) + TAP_HOLD ))
+    draw_flights
+  elif [ "$page" = flights ] && [ "$(cksum < "$FL_ROWS")" != "$fl_sum" ]; then
+    draw_flights                                    # board changed while showing
+  fi
 }
 
 # Once a minute while on the charger: update the clock, flip pages.
 tick() {
   update_light
+  check_flights
   if [ "$(date +%s)" -lt "$manual_until" ]; then draw_clock; return; fi
   want=main
-  if [ "$QUOTES" = 1 ] && [ "$state" = ok ] && [ -s "$QPNG" ] && ! is_night; then
-    [ $(( $(date +%s) % QUOTE_CYCLE )) -ge $(( QUOTE_CYCLE - QUOTE_SECS )) ] && want=quote
+  if [ "$state" = ok ] && ! is_night; then
+    want=$(page_for_now)
+    if ! available "$want"; then
+      if [ "$want" = flights ] && available quote; then want=quote; else want=main; fi
+    fi
   fi
-  if [ "$want" != "$page" ]; then
-    if [ "$want" = quote ]; then page=quote; draw_png "$QPNG"; else show_main; fi
-  else
-    draw_clock
-  fi
+  if [ "$want" != "$page" ]; then show_page "$want"; else draw_clock; fi
 }
 
 awake_wait() {
@@ -598,6 +645,8 @@ awake_wait() {
     if wait_tap "$nap"; then flip; else tick; fi
   done
 }
+
+[ -f "$DIR/flights.sh" ] && . "$DIR/flights.sh"
 
 # ---- polling ----------------------------------------------------------------
 

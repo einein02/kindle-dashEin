@@ -3,7 +3,7 @@
 # the board) and flight routes from adsbdb.com. Tracks United/United Express
 # departures at the airport: at the gate -> OUT of the gate -> departed.
 
-FLIGHTS="${FLIGHTS:-1}"
+FLIGHTS="${FLIGHTS:-0}"                       # off by default (see config.sh)
 FL_EVERY="${FL_EVERY:-30}"                     # seconds between ADS-B checks
 APT_LAT="${APT_LAT:-40.8493}"; APT_LON="${APT_LON:--77.8487}"   # KUNV
 APT_IATA="${APT_IATA:-SCE}"; APT_NAME="${APT_NAME:-State College}"

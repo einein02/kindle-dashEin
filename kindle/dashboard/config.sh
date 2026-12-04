@@ -33,11 +33,11 @@ TZ="EST5EDT,M3.2.0,M11.1.0"
 # to turn one off.
 CLOCK=1
 QUOTES=1
-PAGES="main:30 flights:15 quote:15"
+PAGES="main:30 quote:30"           # add flights:15 to bring back the flight board
 
 # United flight board (live ADS-B from adsb.fi, routes from adsbdb.com).
 # When a United flight leaves the gate, the board takes over for TAP_HOLD s.
-FLIGHTS=1
+FLIGHTS=0
 FL_EVERY=30                      # seconds between checks
 APT_LAT=40.8493; APT_LON=-77.8487; APT_IATA=SCE
 FL_OPS="UAL SKW GJS RPA UCA ASH" # United + United Express operators

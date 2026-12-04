@@ -1,6 +1,7 @@
 # Kindle dashboard
 
-Weather + Google Calendar on a jailbroken Kindle Paperwhite 4 (1072×1448).
+Large weather display (plus a quote page) on a jailbroken Kindle Paperwhite 4 (1072×1448).
+Set the `LAYOUT` variable to `calendar` for the older weather + Google Calendar page.
 
 - `render.py` draws the dashboard PNG (weather from Open-Meteo, events from Google Calendar iCal links).
 - `.github/workflows/render.yml` runs it every 30 minutes and publishes the image on GitHub Pages.

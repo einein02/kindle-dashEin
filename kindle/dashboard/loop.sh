@@ -114,7 +114,7 @@ CLOCK="${CLOCK:-1}"               # live clock over the top-left of the dashboar
 QUOTES="${QUOTES:-1}"             # alternate with the quote page
 # Page rotation while on the charger: name:seconds, repeating. A page with
 # nothing to show (no quote, no flights today) hands its turn to the next.
-PAGES="${PAGES:-main:30 flights:15 quote:15}"
+PAGES="${PAGES:-main:30 quote:30}"
 TICK="${TICK:-15}"                # how often to wake while on the charger (s)
 CLOCK_FONT="$DIR/fonts/Inter-Bold.otf"
 QPNG=/tmp/dashboard-quote.png

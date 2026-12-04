@@ -40,6 +40,7 @@ TZ = ZoneInfo(os.environ.get("TZ_NAME") or "America/New_York")
 LAT = float(os.environ.get("LAT") or "40.8072")
 LON = float(os.environ.get("LON") or "-77.9486")
 FONT_DIR = Path(__file__).parent / "fonts"
+LAYOUT = (os.environ.get("LAYOUT") or "weather").lower()   # "weather" (large) or "calendar"
 
 
 def font(weight, size):
@@ -659,6 +660,105 @@ def render(now, wx, events, errors, note="", alerts=(), updated=None):
 QUOTES = json.loads((Path(__file__).parent / "quotes.json").read_text())
 
 
+# ------------------------------------------------------------ weather page
+
+def render_weather(now, wx, errors, alerts=(), updated=None):
+    """Weather only, in large type. The Kindle draws the live clock top-left."""
+    img = Image.new("L", (W, H), WHITE)
+    d = ImageDraw.Draw(img)
+    today = now.date()
+    updated = updated or now
+    alerts = [a for a in alerts if not a.get("until") or a["until"] > now]
+
+    # Header (same geometry as before: the clock overlay covers x 56-548, y 30-146)
+    d.text((M, 40), now.strftime("%A"), font=font("Bold", 84), fill=BLACK)
+    d.text((M, 148), now.strftime("%A, %b ") + str(now.day), font=font("Medium", 40), fill=DARK)
+    if wx and wx["daily"].get("sunrise"):
+        rise = dt.datetime.fromisoformat(wx["daily"]["sunrise"][0])
+        sset = dt.datetime.fromisoformat(wx["daily"]["sunset"][0])
+        d.text((W - M, 52), "Sunrise", font=font("SemiBold", 30), fill=MID, anchor="ra")
+        d.text((W - M, 86), fmt_time(rise), font=font("Bold", 48), fill=BLACK, anchor="ra")
+        d.text((W - M, 150), "Sunset", font=font("SemiBold", 30), fill=MID, anchor="ra")
+        d.text((W - M, 184), fmt_time(sset), font=font("Bold", 48), fill=BLACK, anchor="ra")
+    y = 250
+    d.line([M, y, W - M, y], fill=BLACK, width=4)
+    y = draw_alerts(d, alerts, y)
+
+    footer_top = H - 74
+    if not wx:
+        d.text((W / 2, 640), "Weather unavailable", font=font("Bold", 72), fill=BLACK, anchor="mm")
+        d.text((W / 2, 740), "Will keep trying", font=font("Medium", 44), fill=MID, anchor="mm")
+    else:
+        cur, daily, hourly = wx["current"], wx["daily"], wx["hourly"]
+        squeeze = 60 if alerts else 0
+
+        # Now: big icon, huge temperature, condition
+        label = WMO.get(cur["weather_code"], ("—", "cloud"))[0]
+        top = y + 24
+        icon(d, icon_kind(cur["weather_code"], cur.get("is_day", 1)), M + 150, top + 165 - squeeze // 2, 125 - squeeze // 4)
+        tf = font("Bold", 250 - squeeze)
+        d.text((W - M, top - 10), f"{round(cur['temperature_2m'])}°", font=tf, fill=BLACK, anchor="ra")
+        pop = daily["precipitation_probability_max"][0] or 0
+        if pop >= 20:
+            label += f"  ·  {pop}% rain"
+        d.text((W - M, top + 270 - squeeze), fit(d, label, font("SemiBold", 54), W - 2 * M - 300),
+               font=font("SemiBold", 54), fill=DARK, anchor="ra")
+        y = top + 350 - squeeze
+
+        # Today's numbers: one row of four
+        tiles = [("High", f"{round(daily['temperature_2m_max'][0])}°"),
+                 ("Low", f"{round(daily['temperature_2m_min'][0])}°"),
+                 ("Feels", f"{round(cur['apparent_temperature'])}°"),
+                 ("Wind", f"{round(cur['wind_speed_10m'])} mph")]
+        d.line([M, y, W - M, y], fill=LIGHT, width=2)
+        colw = (W - 2 * M) / 4
+        for i, (lab, val) in enumerate(tiles):
+            cx = M + colw * i
+            d.text((cx + 6, y + 16), lab, font=font("SemiBold", 32), fill=MID)
+            d.text((cx + 6, y + 54), fit(d, val, font("Bold", 60), colw - 12), font=font("Bold", 60), fill=BLACK)
+        y += 140
+
+        # Next hours: 5 slots, 2 hours apart
+        d.line([M, y, W - M, y], fill=LIGHT, width=2)
+        times = [dt.datetime.fromisoformat(t).replace(tzinfo=TZ) for t in hourly["time"]]
+        idx = next((i for i, t in enumerate(times) if t >= now.replace(minute=0, second=0, microsecond=0)), 0)
+        slots = [idx + 1 + 2 * k for k in range(5) if idx + 1 + 2 * k < len(times)]
+        colw = (W - 2 * M) / max(len(slots), 1)
+        isday = hourly.get("is_day") or [1] * len(times)
+        for k, i in enumerate(slots):
+            cx = M + colw * k + colw / 2
+            d.text((cx, y + 16), fmt_time(times[i]), font=font("SemiBold", 40), fill=MID, anchor="ma")
+            icon(d, icon_kind(hourly["weather_code"][i], isday[i]), cx, y + 112, 44)
+            d.text((cx, y + 168), f"{round(hourly['temperature_2m'][i])}°", font=font("Bold", 64), fill=BLACK, anchor="ma")
+            p = hourly["precipitation_probability"][i]
+            if p and p >= 20:
+                d.text((cx, y + 240), f"{p}%", font=font("SemiBold", 34), fill=MID, anchor="ma")
+        y += 290
+
+        # Next days
+        d.line([M, y, W - M, y], fill=BLACK, width=3)
+        ndays = min(4, len(daily["time"]) - 1)
+        colw = (W - 2 * M) / max(ndays, 1)
+        for k in range(1, ndays + 1):
+            cx = M + colw * (k - 1) + colw / 2
+            day = dt.date.fromisoformat(daily["time"][k])
+            d.text((cx, y + 18), day.strftime("%a"), font=font("Bold", 46), fill=BLACK, anchor="ma")
+            icon(d, icon_kind(daily["weather_code"][k]), cx, y + 118, 44)
+            hi = f"{round(daily['temperature_2m_max'][k])}°"; lo = f"  {round(daily['temperature_2m_min'][k])}°"
+            hf, lf = font("Bold", 56), font("SemiBold", 42)
+            x0 = cx - (d.textlength(hi, font=hf) + d.textlength(lo, font=lf)) / 2
+            d.text((x0, y + 236), hi, font=hf, fill=BLACK, anchor="ls")
+            d.text((x0 + d.textlength(hi, font=hf), y + 236), lo, font=lf, fill=MID, anchor="ls")
+
+    # Footer (the Kindle draws its battery level bottom-right)
+    d.line([M, footer_top, W - M, footer_top], fill=LIGHT, width=2)
+    stamp = f"Updated {updated.strftime('%a')} {fmt_time(updated)}"
+    if errors:
+        stamp += "  ·  " + " / ".join(errors)
+    d.text((M, footer_top + 18), fit(d, stamp, font("Medium", 28), W - 2 * M - 250), font=font("Medium", 28), fill=MID)
+    return img
+
+
 def thanksgiving_week(day):
     """Sunday before through Sunday after US Thanksgiving (4th Thursday of November)."""
     first = dt.date(day.year, 11, 1)
@@ -792,14 +892,18 @@ def main():
             alerts = fetch_alerts()
         except Exception as e:  # alerts are a bonus; never block the render
             print("alerts error:", e, file=sys.stderr)
-        try:
-            events, ncal = fetch_events(now)
-            note = "no calendars set" if ncal == 0 else f"{ncal} calendar{'s' if ncal > 1 else ''}"
-        except Exception as e:
-            print("calendar error:", e, file=sys.stderr)
-            events, errors = [], errors + ["calendar failed"]
+        events = []
+        if LAYOUT == "calendar":
+            try:
+                events, ncal = fetch_events(now)
+                note = "no calendars set" if ncal == 0 else f"{ncal} calendar{'s' if ncal > 1 else ''}"
+            except Exception as e:
+                print("calendar error:", e, file=sys.stderr)
+                errors = errors + ["calendar failed"]
     out.parent.mkdir(parents=True, exist_ok=True)
-    render(now, wx_at(wx, now, wx_time), events, errors, note, alerts).save(out, optimize=True)
+    page = (lambda t, w, err, upd=None: render(t, w, events, err, note, alerts, updated=upd)) if LAYOUT == "calendar" \
+        else (lambda t, w, err, upd=None: render_weather(t, w, err, alerts, updated=upd))
+    page(now, wx_at(wx, now, wx_time), errors).save(out, optimize=True)
     print("wrote", out)
 
     # One dashboard frame and one quote page per 15 minutes for the next 24 hours.
@@ -809,8 +913,7 @@ def main():
         stamp = t.strftime("%Y%m%d%H") + f"{t.minute // 15 * 15:02d}"
         fwx = wx_at(wx, t, wx_time)
         ferr = errors + (["weather failed"] if wx and not fwx and "weather failed" not in errors else [])
-        render(t, fwx, events, ferr, note, alerts, updated=now).save(
-            out.with_name(f"{out.stem}-{stamp}.png"), optimize=True)
+        page(t, fwx, ferr, now).save(out.with_name(f"{out.stem}-{stamp}.png"), optimize=True)
         render_quote(t).save(out.with_name(f"{out.stem}-q-{stamp}.png"), optimize=True)
     print("wrote 97 dashboard frames + 97 quote pages")
 

@@ -777,6 +777,7 @@ while true; do
   hb_now=$(date +%s)
   if [ $(( hb_now - ${last_hb:-0} )) -ge 3600 ]; then
     log "heartbeat: state=$state page=$page clock='$clock_drawn' light=${light_now:-?} touch=${TOUCH:-none} frame=$(qstamp) code=$code"
+    log "health: $(awk '/^MemFree|^MemAvailable|^Cached/ { printf "%s%dM ", $1, $2/1024 }' /proc/meminfo) load=$(cut -d' ' -f1-3 /proc/loadavg) tmp=$(du -sk /tmp 2>/dev/null | cut -f1)K procs=$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)"
     last_hb=$hb_now
   fi
   choose_mode

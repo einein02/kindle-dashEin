@@ -12,6 +12,12 @@ FL_OPS="${FL_OPS:-UAL SKW GJS RPA UCA ASH}"    # United + United Express operato
 # scanned so SCE-bound flights can be followed from takeoff.
 FL_ORIGINS="${FL_ORIGINS:-41.9786,-87.9048,ORD 38.9445,-77.4558,IAD}"
 FL_ROUTES="$DIR/routes.txt"                    # route cache, kept across restarts
+FL_WIDE_NM="${FL_WIDE_NM:-150}"                # wide scan radius for inbound flights
+FL_OPS_RE=$(echo "$FL_OPS" | sed 's/  */|/g')
+
+# Split adsb.fi JSON into one aircraft per line, keeping only our operators
+# (a busy 150 nm scan is 500+ aircraft; awk then sees a few dozen at most).
+fl_split() { tr '{' '\n' < "$1" | grep -E "\"flight\":\"($FL_OPS_RE)" > "$2"; }
 FL_DIR=/tmp/flights
 FL_ROWS="$FL_DIR/rows.txt"
 FL_FONT_B="$DIR/fonts/Inter-Bold.otf"
@@ -65,25 +71,27 @@ lookup_routes() {
 # Returns 0 if a flight just left the gate (event text in $FL_DIR/events.txt).
 fetch_flights() {
   [ "$FLIGHTS" = 1 ] || return 1
+  fl_t0=$(date +%s)
   mkdir -p "$FL_DIR"; touch "$FL_DIR/state.txt" "$FL_ROUTES" "$FL_DIR/watch.txt"
   prune_routes
   # 1) everything within 60 nm of the airport
   curl -s --max-time 15 -A "$FL_UA" -o "$FL_DIR/adsb.json" \
     "https://opendata.adsb.fi/api/v2/lat/$APT_LAT/lon/$APT_LON/dist/60" 2>/dev/null
   [ -s "$FL_DIR/adsb.json" ] || return 1
-  tr '{' '\n' < "$FL_DIR/adsb.json" > "$FL_DIR/local.txt"
+  fl_split "$FL_DIR/adsb.json" "$FL_DIR/local.txt"
   # 2) one more request (at most 1/s), rotating every 30 s check:
-  #    wide 250 nm scan / followed flight / hub scan / followed flight
+  #    every 4 min a wide scan; otherwise a followed flight or a hub scan
   : > "$FL_DIR/far.json"
   fl_turn=$((fl_turn + 1))
   nw=$(grep -c . "$FL_DIR/watch.txt")
   slot=$((fl_turn % 4))
+  [ "$slot" = 0 ] && [ $((fl_turn % 8)) != 0 ] && slot=2      # wide only every other time
   [ "$nw" = 0 ] && [ "$slot" != 0 ] && slot=2
   sleep 1
   case "$slot" in
     0) kind=wide
        curl -s --max-time 25 -A "$FL_UA" -o "$FL_DIR/far.json" \
-         "https://opendata.adsb.fi/api/v2/lat/$APT_LAT/lon/$APT_LON/dist/250" 2>/dev/null ;;
+         "https://opendata.adsb.fi/api/v2/lat/$APT_LAT/lon/$APT_LON/dist/$FL_WIDE_NM" 2>/dev/null ;;
     2) kind=hub
        set -- $FL_ORIGINS; no=$#
        o=$(eval echo "\${$(( (fl_turn / 4) % no + 1 ))}")
@@ -94,7 +102,8 @@ fetch_flights() {
        cs=$(sed -n "$(( (fl_turn / 2) % nw + 1 ))p" "$FL_DIR/watch.txt")
        curl -s --max-time 15 -A "$FL_UA" -o "$FL_DIR/far.json" "https://opendata.adsb.fi/api/v2/callsign/$cs" 2>/dev/null ;;
   esac
-  tr '{' '\n' < "$FL_DIR/far.json" > "$FL_DIR/far.txt" 2>/dev/null
+  fl_split "$FL_DIR/far.json" "$FL_DIR/far.txt" 2>/dev/null
+  rm -f "$FL_DIR/far.json" "$FL_DIR/adsb.json"
   : > "$FL_DIR/need.txt"; : > "$FL_DIR/events.txt"
   awk -f "$DIR/flights.awk" -v NOW="$(date +%s)" -v OFF="$(utc_off)" \
       -v APT_LAT="$APT_LAT" -v APT_LON="$APT_LON" -v IATA="$APT_IATA" -v OPS="$FL_OPS" \
@@ -102,6 +111,8 @@ fetch_flights() {
       "$FL_DIR/state.txt" "$FL_ROUTES" "$FL_DIR/local.txt" "$FL_DIR/far.txt" > "$FL_DIR/state.new" \
     && mv "$FL_DIR/state.new" "$FL_DIR/state.txt"
   lookup_routes
+  fl_dt=$(( $(date +%s) - fl_t0 ))
+  [ "$fl_dt" -ge 15 ] && log "flight check took ${fl_dt}s (kind=$kind, $(grep -c . "$FL_DIR/far.txt") far, $(grep -c . "$FL_DIR/local.txt") local)"
   h=$(num "$(date +%H)"); ap=a; [ "$h" -ge 12 ] && ap=p; h=$((h % 12)); [ "$h" = 0 ] && h=12
   fl_checked="$h:$(date +%M)$ap"
   [ -s "$FL_DIR/events.txt" ]

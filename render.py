@@ -40,7 +40,7 @@ TZ = ZoneInfo(os.environ.get("TZ_NAME") or "America/New_York")
 LAT = float(os.environ.get("LAT") or "40.8072")
 LON = float(os.environ.get("LON") or "-77.9486")
 FONT_DIR = Path(__file__).parent / "fonts"
-LAYOUT = (os.environ.get("LAYOUT") or "weather").lower()   # "weather" (large) or "calendar"
+LAYOUT = (os.environ.get("LAYOUT") or "weather").lower()   # "weather" (large), "calendar", "landscape" or "landscape-flip"
 
 
 def font(weight, size):
@@ -655,6 +655,154 @@ def render(now, wx, events, errors, note="", alerts=(), updated=None):
     return img
 
 
+# ---------------------------------------------------------- landscape page
+
+def wrap_lines(d, text, f, maxw, most=3):
+    """Wrap to at most `most` lines; anything left over is cut with an ellipsis."""
+    lines, words = [], text.split()
+    while words and len(lines) < most - 1:
+        n = 1
+        while n < len(words) and d.textlength(" ".join(words[:n + 1]), font=f) <= maxw:
+            n += 1
+        lines.append(fit(d, " ".join(words[:n]), f, maxw))
+        words = words[n:]
+    if words:
+        lines.append(fit(d, " ".join(words), f, maxw))
+    return lines or [""]
+
+
+def render_landscape(now, wx, events, errors, note="", alerts=(), updated=None):
+    """Weather on the left, a wide agenda with full titles and end times on the
+    right. Drawn sideways (1448x1072), then turned to the panel's 1072x1448.
+    The Kindle's own clock/battery overlays are portrait: set CLOCK=0 and
+    SHOW_BATTERY=0 in config.sh."""
+    LW, LH, G = H, W, 48
+    split = 500                  # x of the line between weather and agenda
+    img = Image.new("L", (LW, LH), WHITE)
+    d = ImageDraw.Draw(img)
+    today = now.date()
+    updated = updated or now
+    events = [ev for ev in events if ev["start"] is None or ev["end"] > now]
+    alerts = [a for a in alerts if not a.get("until") or a["until"] > now]
+
+    # Left: date and weather -------------------------------------------------
+    x0, x1 = G, split - 36
+    cw = x1 - x0
+    d.text((x0, 34), fit(d, now.strftime("%A"), font("Bold", 72), cw), font=font("Bold", 72), fill=BLACK)
+    d.text((x0, 124), now.strftime("%B ") + str(now.day), font=font("Medium", 42), fill=DARK)
+    d.line([x0, 190, x1, 190], fill=BLACK, width=3)
+    if wx:
+        cur, daily, hourly = wx["current"], wx["daily"], wx["hourly"]
+        icon(d, icon_kind(cur["weather_code"], cur.get("is_day", 1)), x0 + 78, 284, 72)
+        d.text((x1, 208), f"{round(cur['temperature_2m'])}°", font=font("Bold", 124), fill=BLACK, anchor="ra")
+        sf = font("SemiBold", 32)
+        d.text((x0, 362), fit(d, WMO.get(cur["weather_code"], ("—", "cloud"))[0], font("Bold", 38), cw),
+               font=font("Bold", 38), fill=BLACK)
+        hi, lo = round(daily["temperature_2m_max"][0]), round(daily["temperature_2m_min"][0])
+        d.text((x0, 416), f"High {hi}°  ·  Low {lo}°", font=sf, fill=DARK)
+        pop = daily["precipitation_probability_max"][0]
+        d.text((x0, 460), f"Feels {round(cur['apparent_temperature'])}°" + (f"  ·  {pop}% rain" if pop else ""),
+               font=sf, fill=DARK)
+
+        # Next hours
+        d.line([x0, 520, x1, 520], fill=LIGHT, width=2)
+        times = [dt.datetime.fromisoformat(t).replace(tzinfo=TZ) for t in hourly["time"]]
+        idx = next((i for i, t in enumerate(times) if t >= now.replace(minute=0, second=0, microsecond=0)), 0)
+        slots = [idx + 1 + 3 * k for k in range(4) if idx + 1 + 3 * k < len(times)]
+        colw = cw / max(len(slots), 1)
+        for k, i in enumerate(slots):
+            cx = x0 + colw * k + colw / 2
+            d.text((cx, 534), fmt_time(times[i]), font=font("SemiBold", 28), fill=MID, anchor="ma")
+            icon(d, icon_kind(hourly["weather_code"][i], hourly.get("is_day", [1] * len(times))[i]), cx, 606, 32)
+            d.text((cx, 644), f"{round(hourly['temperature_2m'][i])}°", font=font("Bold", 36), fill=BLACK, anchor="ma")
+
+        # Next days
+        d.line([x0, 704, x1, 704], fill=LIGHT, width=2)
+        for k in range(1, min(5, len(daily["time"]))):
+            cy = 748 + (k - 1) * 62
+            d.text((x0, cy), dt.date.fromisoformat(daily["time"][k]).strftime("%a"), font=font("Bold", 34),
+                   fill=DARK, anchor="lm")
+            icon(d, icon_kind(daily["weather_code"][k]), x0 + 148, cy, 27)
+            d.text((x1, cy), f"{round(daily['temperature_2m_max'][k])}° / {round(daily['temperature_2m_min'][k])}°",
+                   font=font("SemiBold", 34), fill=BLACK, anchor="rm")
+    else:
+        d.text((x0, 220), "Weather unavailable", font=font("SemiBold", 34), fill=MID)
+
+    # Right: agenda ------------------------------------------------------------
+    d.line([split, 40, split, LH - 40], fill=LIGHT, width=2)
+    ax, ar, y = split + 40, LW - G, 36
+    bottom = LH - 84
+    if alerts:
+        d.rounded_rectangle([ax, y, ar, y + 56], radius=10, fill=BLACK)
+        d.text((ax + 22, y + 28), fit(d, alerts[0]["event"], font("Bold", 30), ar - ax - 44),
+               font=font("Bold", 30), fill=WHITE, anchor="lm")
+        y += 74
+    head_f, time_f, title_f = font("Bold", 38), font("Bold", 30), font("SemiBold", 36)
+    time_col, lh = 266, 46
+
+    by_day = {}
+    for ev in events:
+        by_day.setdefault(ev["date"], []).append(ev)
+    tomorrow = today + dt.timedelta(days=1)
+    days = [today, tomorrow] + sorted(k for k in by_day if k > tomorrow)
+    hidden, full, week_end = 0, False, today + dt.timedelta(days=7)
+    for day in days:
+        evs = by_day.get(day, [])
+        blocks = []
+        for ev in evs:
+            label = ev.get("label") or ("US" if ev.get("holiday") else "")
+            bw = max(40, d.textlength(label, font=font("Bold", 24)) + 20) if label else 0
+            tx = ax + time_col + (bw + 12 if label else 0)
+            blocks.append((ev, label, bw, tx, wrap_lines(d, ev["title"], title_f, ar - tx)))
+        need = 54 + (len(blocks[0][4]) * lh if blocks else 0)
+        if full or y + need > bottom:
+            full = True
+            hidden += len(evs) if day < week_end else 0
+            continue
+        label, suffix = day_label(day, today)
+        d.text((ax, y), label, font=head_f, fill=BLACK)
+        hx = ax + d.textlength(label, font=head_f) + 18
+        if not evs:
+            d.text((hx, y + 6), "Nothing scheduled", font=font("Medium", 32), fill=MID)
+            y += 64
+            continue
+        if suffix:
+            d.text((hx, y + 7), suffix, font=font("SemiBold", 30), fill=MID)
+        y += 54
+        for ev, lab, bw, tx, lines in blocks:
+            if full or y + len(lines) * lh > bottom:
+                full = True
+                hidden += 1 if day < week_end else 0
+                continue
+            if ev["start"] is None:
+                d.rounded_rectangle([ax, y + 3, ax + 150, y + 43], radius=8, fill=BLACK)
+                d.text((ax + 75, y + 23), "ALL DAY", font=font("Bold", 24), fill=WHITE, anchor="mm")
+            else:
+                t = "Now" if ev["start"] <= now < ev["end"] else fmt_time(ev["start"])
+                if ev["end"] > ev["start"]:
+                    t += " – " + fmt_time(ev["end"])
+                d.text((ax, y + 5), fit(d, t, time_f, time_col - 14), font=time_f, fill=BLACK)
+            if lab:
+                d.rounded_rectangle([ax + time_col, y + 3, ax + time_col + bw, y + 43], radius=20,
+                                    outline=BLACK, width=3)
+                d.text((ax + time_col + bw / 2, y + 23), lab, font=font("Bold", 24), fill=BLACK, anchor="mm")
+            for ln in lines:
+                d.text((tx, y), ln, font=title_f, fill=BLACK)
+                y += lh
+            y += 8
+        y += 12
+
+    # Footer ---------------------------------------------------------------
+    stamp = f"Updated {updated.strftime('%a')} {fmt_time(updated)}" + (f"  ·  {note}" if note else "")
+    if errors:
+        stamp += "  ·  " + " / ".join(errors)
+    d.text((ax, LH - 62), fit(d, stamp, font("Medium", 26), ar - ax - 170), font=font("Medium", 26), fill=MID)
+    if hidden:
+        d.text((ar, LH - 64), f"+{hidden} more", font=font("SemiBold", 30), fill=MID, anchor="ra")
+    # "landscape": turn the Kindle clockwise to read it. "landscape-flip": the other way.
+    return img.transpose(Image.Transpose.ROTATE_270 if LAYOUT == "landscape-flip" else Image.Transpose.ROTATE_90)
+
+
 # ------------------------------------------------------------------- quotes
 
 QUOTES = json.loads((Path(__file__).parent / "quotes.json").read_text())
@@ -893,7 +1041,7 @@ def main():
         except Exception as e:  # alerts are a bonus; never block the render
             print("alerts error:", e, file=sys.stderr)
         events = []
-        if LAYOUT == "calendar":
+        if LAYOUT == "calendar" or LAYOUT.startswith("landscape"):
             try:
                 events, ncal = fetch_events(now)
                 note = "no calendars set" if ncal == 0 else f"{ncal} calendar{'s' if ncal > 1 else ''}"
@@ -901,7 +1049,8 @@ def main():
                 print("calendar error:", e, file=sys.stderr)
                 errors = errors + ["calendar failed"]
     out.parent.mkdir(parents=True, exist_ok=True)
-    page = (lambda t, w, err, upd=None: render(t, w, events, err, note, alerts, updated=upd)) if LAYOUT == "calendar" \
+    agenda = render_landscape if LAYOUT.startswith("landscape") else render if LAYOUT == "calendar" else None
+    page = (lambda t, w, err, upd=None: agenda(t, w, events, err, note, alerts, updated=upd)) if agenda \
         else (lambda t, w, err, upd=None: render_weather(t, w, err, alerts, updated=upd))
     page(now, wx_at(wx, now, wx_time), errors).save(out, optimize=True)
     print("wrote", out)

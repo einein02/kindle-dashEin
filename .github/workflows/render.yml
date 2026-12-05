@@ -73,3 +73,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/render.yml/enable" || true
+
+      # Restart the backup refresh loop (tick.yml) if it isn't running, e.g.
+      # after a GitHub hiccup broke the chain. When the loop itself started
+      # this render, it is still in progress, so nothing extra is started.
+      - name: Keep refresh loop alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          active=$(gh run list -w tick.yml -L 5 --json status \
+            --jq '[.[] | select(.status != "completed")] | length' || echo 1)
+          if [ "$active" = 0 ]; then gh workflow run tick.yml || true; fi

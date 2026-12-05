@@ -407,6 +407,11 @@ def icon_kind(code, is_day=1):
     return kind
 
 
+def deg(f):
+    """Weather is fetched in Fahrenheit (wx_at needs it); show Celsius."""
+    return round((f - 32) * 5 / 9)
+
+
 def fmt_time(t):
     s = t.strftime("%I:%M").lstrip("0")
     return s.replace(":00", "") + ("a" if t.hour < 12 else "p")
@@ -505,16 +510,16 @@ def render(now, wx, events, errors, note="", alerts=(), updated=None):
         cur, daily = wx["current"], wx["daily"]
         label = WMO.get(cur["weather_code"], ("—", "cloud"))[0]
         kind = icon_kind(cur["weather_code"], cur.get("is_day", 1))
-        temp = f"{round(cur['temperature_2m'])}°"
+        temp = f"{deg(cur['temperature_2m'])}°"
         tw = d.textlength(temp, font=font("Bold", 120))
         icon(d, kind, W - M - tw - 95, 125, 66)
         d.text((W - M, 60), temp, font=font("Bold", 120), fill=BLACK, anchor="ra")
         d.text((W - M, 192), label, font=font("SemiBold", 34), fill=DARK, anchor="ra")
 
-        hi, lo = round(daily["temperature_2m_max"][0]), round(daily["temperature_2m_min"][0])
+        hi, lo = deg(daily["temperature_2m_max"][0]), deg(daily["temperature_2m_min"][0])
         pop = daily["precipitation_probability_max"][0]
-        summary = (f"High {hi}°  ·  Low {lo}°  ·  Feels {round(cur['apparent_temperature'])}°"
-                   f"  ·  Wind {round(cur['wind_speed_10m'])} mph")
+        summary = (f"High {hi}°  ·  Low {lo}°  ·  Feels {deg(cur['apparent_temperature'])}°"
+                   f"  ·  Wind {round(cur['wind_speed_10m'] * 1.609)} km/h")
         if pop:
             summary += f"  ·  {pop}% rain"
         d.line([M, y, W - M, y], fill=BLACK, width=3)
@@ -532,7 +537,7 @@ def render(now, wx, events, errors, note="", alerts=(), updated=None):
             d.text((cx, y + 6), fmt_time(times[i]), font=font("SemiBold", 32), fill=MID, anchor="ma")
             icon(d, icon_kind(wx["hourly"]["weather_code"][i], wx["hourly"].get("is_day", [1] * len(times))[i]),
                  cx, y + 86, 37)
-            d.text((cx, y + 132), f"{round(wx['hourly']['temperature_2m'][i])}°", font=font("Bold", 44),
+            d.text((cx, y + 132), f"{deg(wx['hourly']['temperature_2m'][i])}°", font=font("Bold", 44),
                    fill=BLACK, anchor="ma")
             p = wx["hourly"]["precipitation_probability"][i]
             if p and p >= 20:
@@ -548,8 +553,8 @@ def render(now, wx, events, errors, note="", alerts=(), updated=None):
             day = dt.date.fromisoformat(daily["time"][k])
             d.text((cx, y), day.strftime("%a"), font=font("Bold", 34), fill=DARK, anchor="ma")
             icon(d, icon_kind(daily["weather_code"][k]), cx, y + 82, 37)
-            d.text((cx, y + 128), f"{round(daily['temperature_2m_max'][k])}° / "
-                                  f"{round(daily['temperature_2m_min'][k])}°",
+            d.text((cx, y + 128), f"{deg(daily['temperature_2m_max'][k])}° / "
+                                  f"{deg(daily['temperature_2m_min'][k])}°",
                    font=font("SemiBold", 34), fill=BLACK, anchor="ma")
         y += 186
     else:
@@ -694,14 +699,14 @@ def render_landscape(now, wx, events, errors, note="", alerts=(), updated=None):
     if wx:
         cur, daily, hourly = wx["current"], wx["daily"], wx["hourly"]
         icon(d, icon_kind(cur["weather_code"], cur.get("is_day", 1)), x0 + 78, 284, 72)
-        d.text((x1, 208), f"{round(cur['temperature_2m'])}°", font=font("Bold", 124), fill=BLACK, anchor="ra")
+        d.text((x1, 208), f"{deg(cur['temperature_2m'])}°", font=font("Bold", 124), fill=BLACK, anchor="ra")
         sf = font("SemiBold", 32)
         d.text((x0, 362), fit(d, WMO.get(cur["weather_code"], ("—", "cloud"))[0], font("Bold", 38), cw),
                font=font("Bold", 38), fill=BLACK)
-        hi, lo = round(daily["temperature_2m_max"][0]), round(daily["temperature_2m_min"][0])
+        hi, lo = deg(daily["temperature_2m_max"][0]), deg(daily["temperature_2m_min"][0])
         d.text((x0, 416), f"High {hi}°  ·  Low {lo}°", font=sf, fill=DARK)
         pop = daily["precipitation_probability_max"][0]
-        d.text((x0, 460), f"Feels {round(cur['apparent_temperature'])}°" + (f"  ·  {pop}% rain" if pop else ""),
+        d.text((x0, 460), f"Feels {deg(cur['apparent_temperature'])}°" + (f"  ·  {pop}% rain" if pop else ""),
                font=sf, fill=DARK)
 
         # Next hours
@@ -714,7 +719,7 @@ def render_landscape(now, wx, events, errors, note="", alerts=(), updated=None):
             cx = x0 + colw * k + colw / 2
             d.text((cx, 534), fmt_time(times[i]), font=font("SemiBold", 28), fill=MID, anchor="ma")
             icon(d, icon_kind(hourly["weather_code"][i], hourly.get("is_day", [1] * len(times))[i]), cx, 606, 32)
-            d.text((cx, 644), f"{round(hourly['temperature_2m'][i])}°", font=font("Bold", 36), fill=BLACK, anchor="ma")
+            d.text((cx, 644), f"{deg(hourly['temperature_2m'][i])}°", font=font("Bold", 36), fill=BLACK, anchor="ma")
 
         # Next days
         d.line([x0, 704, x1, 704], fill=LIGHT, width=2)
@@ -723,7 +728,7 @@ def render_landscape(now, wx, events, errors, note="", alerts=(), updated=None):
             d.text((x0, cy), dt.date.fromisoformat(daily["time"][k]).strftime("%a"), font=font("Bold", 34),
                    fill=DARK, anchor="lm")
             icon(d, icon_kind(daily["weather_code"][k]), x0 + 148, cy, 27)
-            d.text((x1, cy), f"{round(daily['temperature_2m_max'][k])}° / {round(daily['temperature_2m_min'][k])}°",
+            d.text((x1, cy), f"{deg(daily['temperature_2m_max'][k])}° / {deg(daily['temperature_2m_min'][k])}°",
                    font=font("SemiBold", 34), fill=BLACK, anchor="rm")
     else:
         d.text((x0, 220), "Weather unavailable", font=font("SemiBold", 34), fill=MID)
@@ -845,7 +850,7 @@ def render_weather(now, wx, errors, alerts=(), updated=None):
         top = y + 24
         icon(d, icon_kind(cur["weather_code"], cur.get("is_day", 1)), M + 150, top + 165 - squeeze // 2, 125 - squeeze // 4)
         tf = font("Bold", 250 - squeeze)
-        d.text((W - M, top - 10), f"{round(cur['temperature_2m'])}°", font=tf, fill=BLACK, anchor="ra")
+        d.text((W - M, top - 10), f"{deg(cur['temperature_2m'])}°", font=tf, fill=BLACK, anchor="ra")
         pop = daily["precipitation_probability_max"][0] or 0
         if pop >= 20:
             label += f"  ·  {pop}% rain"
@@ -854,10 +859,10 @@ def render_weather(now, wx, errors, alerts=(), updated=None):
         y = top + 350 - squeeze
 
         # Today's numbers: one row of four
-        tiles = [("High", f"{round(daily['temperature_2m_max'][0])}°"),
-                 ("Low", f"{round(daily['temperature_2m_min'][0])}°"),
-                 ("Feels", f"{round(cur['apparent_temperature'])}°"),
-                 ("Wind", f"{round(cur['wind_speed_10m'])} mph")]
+        tiles = [("High", f"{deg(daily['temperature_2m_max'][0])}°"),
+                 ("Low", f"{deg(daily['temperature_2m_min'][0])}°"),
+                 ("Feels", f"{deg(cur['apparent_temperature'])}°"),
+                 ("Wind", f"{round(cur['wind_speed_10m'] * 1.609)} km/h")]
         d.line([M, y, W - M, y], fill=LIGHT, width=2)
         colw = (W - 2 * M) / 4
         for i, (lab, val) in enumerate(tiles):
@@ -877,7 +882,7 @@ def render_weather(now, wx, errors, alerts=(), updated=None):
             cx = M + colw * k + colw / 2
             d.text((cx, y + 16), fmt_time(times[i]), font=font("SemiBold", 40), fill=MID, anchor="ma")
             icon(d, icon_kind(hourly["weather_code"][i], isday[i]), cx, y + 112, 44)
-            d.text((cx, y + 168), f"{round(hourly['temperature_2m'][i])}°", font=font("Bold", 64), fill=BLACK, anchor="ma")
+            d.text((cx, y + 168), f"{deg(hourly['temperature_2m'][i])}°", font=font("Bold", 64), fill=BLACK, anchor="ma")
             p = hourly["precipitation_probability"][i]
             if p and p >= 20:
                 d.text((cx, y + 240), f"{p}%", font=font("SemiBold", 34), fill=MID, anchor="ma")
@@ -892,7 +897,7 @@ def render_weather(now, wx, errors, alerts=(), updated=None):
             day = dt.date.fromisoformat(daily["time"][k])
             d.text((cx, y + 18), day.strftime("%a"), font=font("Bold", 46), fill=BLACK, anchor="ma")
             icon(d, icon_kind(daily["weather_code"][k]), cx, y + 118, 44)
-            hi = f"{round(daily['temperature_2m_max'][k])}°"; lo = f"  {round(daily['temperature_2m_min'][k])}°"
+            hi = f"{deg(daily['temperature_2m_max'][k])}°"; lo = f"  {deg(daily['temperature_2m_min'][k])}°"
             hf, lf = font("Bold", 56), font("SemiBold", 42)
             x0 = cx - (d.textlength(hi, font=hf) + d.textlength(lo, font=lf)) / 2
             d.text((x0, y + 236), hi, font=hf, fill=BLACK, anchor="ls")
